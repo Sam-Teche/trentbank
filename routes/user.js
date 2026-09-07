@@ -214,7 +214,7 @@ router.post("/transfer", authenticateToken, async (req, res) => {
       type: "debit",
       amount: totalAmount,
       description: description,
-      status: "pending",
+      status: "completed",
       reference: reference,
       // Store additional transfer details in a metadata object
       metadata: {
