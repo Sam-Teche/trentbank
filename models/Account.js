@@ -115,7 +115,7 @@ const accountSchema = new mongoose.Schema(
     timestamps: true,
     toJSON: { virtuals: true },
     toObject: { virtuals: true },
-  }
+  },
 );
 
 // // Indexes for better performance
@@ -179,7 +179,7 @@ accountSchema.pre("save", async function (next) {
     // If this account is being set as primary, remove primary flag from other accounts
     await this.constructor.updateMany(
       { userId: this.userId, _id: { $ne: this._id } },
-      { isPrimary: false }
+      { isPrimary: false },
     );
   }
   next();
@@ -192,7 +192,7 @@ accountSchema.statics.generateAccountNumber = async function () {
 
   while (exists) {
     accountNumber = Math.floor(
-      1000000000 + Math.random() * 9000000000
+      1000000000 + Math.random() * 9000000000,
     ).toString();
     exists = await this.findOne({ accountNumber });
   }
@@ -283,7 +283,7 @@ accountSchema.statics.getUserAccountsSummary = async function (userId) {
 // Instance method to update balance
 accountSchema.methods.updateBalance = async function (
   amount,
-  description = ""
+  description = "",
 ) {
   const oldBalance = this.balance;
   this.balance += amount;

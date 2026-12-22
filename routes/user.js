@@ -24,7 +24,12 @@ router.get("/profile", authenticateToken, async (req, res) => {
     }
 
     // Fetch accounts linked to the user
+    // Fetch accounts linked to the user
     const accounts = await Account.find({ userId: user._id }).lean();
+
+    // Display order: Checking, Savings, Credit Card
+    const order = { checking: 1, savings: 2, credit_card: 3 };
+    accounts.sort((a, b) => order[a.type] - order[b.type]);
 
     // Example: If you also have a Transaction model
     const transactions = await Transaction.find({ userId: user._id })
