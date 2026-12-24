@@ -1,6 +1,8 @@
 const express = require("express");
 const { validationResult } = require("express-validator");
 const User = require("../models/User");
+const mongoose = require("mongoose");
+const crypto = require("crypto");                                                                               
 const Account = require("../models/Account");
 const Transaction = require("../models/Transaction");
 const { authenticateToken } = require("../middleware/auth");
@@ -145,6 +147,70 @@ router.put(
   },
 );
 
+
+
+router.post("/pay-bills", authenticateToken, async (req, res) => {
+  const { bills, pin } = req.body;
+
+  if (pin !== "1234") {
+    // demo only
+    return res.status(401).json({ message: "Wrong PIN" });
+  }
+
+  const valid =
+    Array.isArray(bills) &&
+    bills.length > 0 &&
+    bills.length <= 7 &&
+    bills.every(
+      (b) =>
+        b &&
+        typeof b.provider === "string" &&
+        typeof b.category === "string" &&
+        Number.isFinite(b.amount) &&
+        b.amount >= 0.01 &&
+        b.amount <= 100000,
+    );
+  if (!valid) return res.status(400).json({ message: "Invalid bills" });
+
+  const amounts = bills.map((b) => Math.round(b.amount * 100) / 100);
+  const total = Math.round(amounts.reduce((s, a) => s + a, 0) * 100) / 100;
+  const reference = "D" + crypto.randomUUID().slice(0, 8).toUpperCase();
+
+  try {
+    let account;
+    // All of this succeeds together, or none of it does
+    await mongoose.connection.transaction(async (session) => {
+      account = await Account.findOneAndUpdate(
+        { userId: req.user._id, type: "checking", balance: { $gte: total } },
+        { $inc: { balance: -total } },
+        { new: true, session },
+      );
+      if (!account) throw new Error("NO_FUNDS");
+
+      await Transaction.create(
+        bills.map((b, i) => ({
+          userId: req.user._id,
+          accountId: account._id,
+          type: "debit",
+          amount: amounts[i],
+          description: `Bill payment: ${b.category} - ${b.provider}`,
+          status: "completed",
+          reference: `${reference}-${i + 1}`,
+        })),
+        { session, ordered: true },
+      );
+    });
+    res.status(201).json({ reference, total, balance: account.balance });
+  } catch (err) {
+    if (err.message === "NO_FUNDS") {
+      return res.status(400).json({ message: "Insufficient balance" });
+    }
+    console.error("Bill payment error:", err);
+    res.status(500).json({ message: "Payment failed" });
+  }
+});
+
+
 // Get account balance
 router.get("/balance", authenticateToken, (req, res) => {
   res.json({
@@ -236,7 +302,15 @@ router.post("/transfer", authenticateToken, async (req, res) => {
       },
     });
 
-    await transaction.save();
+    await mongoose.connection.transaction(async (session) => {
+      const update = await Account.updateOne(
+        { _id: checkingAccount._id, balance: { $gte: totalAmount } },
+        { $inc: { balance: -totalAmount } },
+        { session },
+      );
+      if (!update.modifiedCount) throw new Error("Insufficient balance");
+      await transaction.save({ session });
+    });
 
     // No email call here — the Transaction change-stream watcher
     // (utils/watchTransactions.js) picks up this insert automatically
